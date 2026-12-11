@@ -283,3 +283,99 @@ func TestRenderInstalledChinForward(t *testing.T) {
 		t.Errorf("moving the chin back left %d pixels changed", changed)
 	}
 }
+
+// TestRenderInstalledTeethPosedWithTheHead poses the male teeth with the male
+// head, as the game poses an entity whose shared_pose_entity is the head, and
+// checks that they are drawn inside it. Crusader Kings 3's male teeth store
+// the resting places of a rig whose head stands on a body, more than a
+// hundred units above where their vertices are, and were drawn at the knees
+// while their own resting places were undone.
+//
+// It is skipped unless PDX_GAME_DIR points at a game with male_teeth_entity
+// and a male head, which Crusader Kings 3 names head_basic_entity_male and
+// the others male_head_entity.
+func TestRenderInstalledTeethPosedWithTheHead(t *testing.T) {
+	game := os.Getenv("PDX_GAME_DIR")
+	if game == "" {
+		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
+	}
+
+	set := folders.Open([]folders.Source{{Name: "game", Path: game}})
+	assets := asset.Load(set)
+
+	headEntity := "male_head_entity"
+	if !assets.Entities.Has(headEntity) {
+		headEntity = "head_basic_entity_male"
+	}
+
+	if !assets.Entities.Has(headEntity) || !assets.Entities.Has("male_teeth_entity") {
+		t.Skip("the game has no male head and male_teeth_entity")
+	}
+
+	loader := entity.NewLoader(set, assets)
+
+	head, _, err := loader.Load(headEntity)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	teeth, _, err := loader.Load("male_teeth_entity")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parts := len(head.Parts)
+	if !head.SharePose(teeth) {
+		t.Fatal("the head has no skeleton to pose the teeth with")
+	}
+
+	renderer := withRenderer(t)
+
+	uploaded, err := renderer.Upload(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uploaded.Unload()
+
+	// Posed by the head's additive animations at their defaults, a value of
+	// nothing more than each, which skins the teeth where no animation would
+	// leave them as their file stores them.
+	attributes := map[string]float64{}
+	for _, name := range uploaded.Attributes() {
+		attributes[name] = 0
+	}
+
+	if len(attributes) == 0 {
+		t.Skip("the head has no attributes to pose it by")
+	}
+
+	uploaded.Morph(attributes)
+	uploaded.Pose(nil, 0, false, nil)
+
+	bounds := func(from, to int) (low, high [3]float32) {
+		low, high = [3]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}, [3]float32{-math.MaxFloat32, -math.MaxFloat32, -math.MaxFloat32}
+
+		for _, part := range uploaded.parts[from:to] {
+			for _, piece := range part.pieces {
+				if piece.skin == nil {
+					continue
+				}
+
+				for index, value := range piece.skin.movedPositions {
+					low[index%3], high[index%3] = min(low[index%3], value), max(high[index%3], value)
+				}
+			}
+		}
+
+		return low, high
+	}
+
+	headLow, headHigh := bounds(0, parts)
+	teethLow, teethHigh := bounds(parts, len(uploaded.parts))
+
+	for axis := range 3 {
+		if teethLow[axis] < headLow[axis] || teethHigh[axis] > headHigh[axis] {
+			t.Fatalf("the teeth are posed from %v to %v, outside the head from %v to %v", teethLow, teethHigh, headLow, headHigh)
+		}
+	}
+}

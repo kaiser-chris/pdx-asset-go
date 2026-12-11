@@ -403,11 +403,12 @@ func TestPinned(t *testing.T) {
 	}
 }
 
-// A skeleton that shares the pose of another puts each bone where the other's
-// bone of the same name is, moving its vertices from where its own skeleton
-// rests them; a bone of zeros, as the games' hair rigs give the bones no
-// vertex is skinned to, rests where the other's does, and a bone the other
-// does not have stays where it is.
+// A skeleton that shares the pose of another gives each bone the skin matrix
+// of the other's bone of the same name, whatever its own file says of where
+// the bone rests: Crusader Kings 3's male teeth rest their bones more than a
+// hundred units above their vertices, and the games' hair rigs give the bones
+// no vertex is skinned to a matrix of zeros. A bone the other does not have
+// stays where it is.
 func TestShared(t *testing.T) {
 	resting := func(y float32) []float32 {
 		return []float32{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -y, 0}
@@ -423,18 +424,18 @@ func TestShared(t *testing.T) {
 	posed.Offset = [3]float64{5, 0, 0}
 	skins := []mat.Transform{mat.Identity(), posed}
 
-	hair := []mesh.Bone{
+	teeth := []mesh.Bone{
 		{Name: "root", Parent: -1, Transform: make([]float32, 12)},
-		{Name: "head", Parent: 0, Transform: resting(12)},
+		{Name: "head", Parent: 0, Transform: resting(125)},
 		{Name: "tail", Parent: 1, Transform: resting(14)},
 	}
 
-	shared := Shared(skins, host, hair)
+	shared := Shared(skins, host, teeth)
 
-	// A vertex where the hair's head rests goes where the host's head is
-	// posed: from twelve up to five across and ten up.
-	if got := shared[1].Point([3]float64{0, 12, 0}); math.Abs(got[0]-5) > 1e-9 || math.Abs(got[1]-10) > 1e-9 {
-		t.Errorf("the hair's head moves its rest to %v, want 5 10 0", got)
+	// A vertex beside the host's head goes where the host's head takes it,
+	// though the teeth's file rests their head far above.
+	if got := shared[1].Point([3]float64{0, 9, 0}); math.Abs(got[0]-5) > 1e-9 || math.Abs(got[1]-9) > 1e-9 {
+		t.Errorf("a vertex of the teeth's head moves to %v, want 5 9 0", got)
 	}
 
 	if shared[0] != skins[0] {

@@ -215,14 +215,17 @@ func Pinned(animation *anim.Animation, skeleton []mesh.Bone, seconds float64, lo
 
 // Shared are the skin matrices of a skeleton posed by another's bones, as the
 // games pose an entity that shares the pose of another, such as the hair of a
-// head: each bone is where the other's bone of the same name is, and moves the
-// vertices skinned to it from where its own skeleton has them resting. A bone
-// the other skeleton does not have stays where it rests.
+// head: each bone has the skin matrix of the other's bone of the same name,
+// which moves the vertices from where the other's skeleton rests that bone. A
+// bone the other skeleton does not have stays where it rests.
 //
-// Only a bone's own resting place is used, never its parent's, which is what
-// lets the hair and the beards of Victoria 3 be posed at all: their files give
-// the bones no vertex is skinned to, such as the root and the neck, a matrix
-// of zeros, which says nothing of where a bone below them rests.
+// What the part's own skeleton says of where its bones rest is not used: the
+// games skin the part with the matrices of the entity it shares the pose of,
+// so its vertices are where that entity's skeleton has its own. Crusader
+// Kings 3's male teeth store the resting places of a rig whose head stands on
+// a body, more than a hundred units above where their vertices and the head
+// are, which drew the teeth at the knees; and the hair and beards of
+// Victoria 3 give the bones no vertex is skinned to a matrix of zeros.
 func Shared(host []mat.Transform, hostSkeleton, skeleton []mesh.Bone) []mat.Transform {
 	byName := make(map[string]int, len(hostSkeleton))
 	for index, bone := range hostSkeleton {
@@ -234,34 +237,9 @@ func Shared(host []mat.Transform, hostSkeleton, skeleton []mesh.Bone) []mat.Tran
 	for index, bone := range skeleton {
 		skins[index] = mat.Identity()
 
-		other, ok := byName[bone.Name]
-		if !ok || other >= len(host) {
-			continue
-		}
-
-		// The other's skin matrix undoes its own resting place and puts
-		// the bone where it is posed: its resting place is put back, and
-		// this bone's undone instead.
-		own, ok := mat.FromMatrix(bone.Transform)
-		if !ok || own.Determinant() == 0 {
-			// A bone of zeros rests where the other's does, as far as
-			// anything skinned to it is concerned.
+		if other, ok := byName[bone.Name]; ok && other < len(host) {
 			skins[index] = host[other]
-
-			continue
 		}
-
-		hostBind, ok := mat.FromMatrix(hostSkeleton[other].Transform)
-		if !ok {
-			continue
-		}
-
-		hostRest, ok := hostBind.Inverse()
-		if !ok {
-			continue
-		}
-
-		skins[index] = own.Then(hostRest).Then(host[other])
 	}
 
 	return skins

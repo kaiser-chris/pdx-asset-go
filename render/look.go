@@ -96,10 +96,13 @@ var (
 	// shadowlessEffects are the effects of the games' portrait.shader that
 	// have no shadow effect, named as theirs with Shadow after: the part of
 	// one casts no shadow. They are the same in Victoria 3 and Europa
-	// Universalis 5.
+	// Universalis 5; Crusader Kings 3 draws its eyelashes with one of its
+	// own, portrait_hair_decrease_specular_light_alpha, whose shadow drew
+	// jagged lashes over the eyelids.
 	shadowlessEffects = []string{
 		"portrait_eye", "portrait_teeth", "portrait_hair_alpha", "portrait_hair_double_sided",
 		"portrait_hair_transparency_hack", "portrait_hair_backside", "portrait_attachment_alpha_to_coverage_billboarded",
+		"portrait_hair_decrease_specular_light_alpha",
 	}
 
 	// coverageWords are the effects of portrait attachments the games draw
@@ -134,6 +137,24 @@ func lookOf(part *model.Part) partLook {
 	// names is that cut.
 	if containsAny(name, []string{"alpha_to_coverage"}) && containsAny(name, coverageWords) {
 		look.coverage, look.cutout = true, false
+	}
+
+	// The effects of hair whose names end in alpha, portrait_hair_alpha and
+	// Crusader Kings 3's portrait_hair_decrease_specular_light_alpha, which
+	// the games draw eyelashes with, are blended by their alpha and write no
+	// depth, as their hair_alpha_blend states say: cut out instead, the
+	// lashes were drawn as hard spikes.
+	if containsAny(name, hairWords) && strings.HasSuffix(name, "_alpha") {
+		look.cutout = false
+	}
+
+	// Those and portrait_hair_opaque are the effects of hair the games give
+	// no rasterizer state, which leaves their backs culled where the others'
+	// rasterizer_no_culling draws both sides. The upper eyelashes face down
+	// towards the eye, and drawn from both sides they were lit from above,
+	// turned towards the viewer, pale where the games draw them dark.
+	if containsAny(name, hairWords) && (strings.HasSuffix(name, "_alpha") || strings.HasSuffix(name, "_opaque")) {
+		look.twoSided = false
 	}
 
 	look.blend = part.IsDecal() || !look.cutout && !look.coverage && containsAny(name, blendWords)
