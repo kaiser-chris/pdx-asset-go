@@ -26,12 +26,23 @@ import (
 // of its own, in seconds.
 //
 // An additive animation moves its joints by how far they are, at that time,
-// from where the mesh rests, which is added to whatever pose the skeleton is
-// in: the games shape the faces of their portraits that way, one clip for
-// each feature, the middle of which is the face as it is stored.
+// from where they rest, which is added to whatever pose the skeleton is in:
+// the games shape the faces of their portraits that way, one clip for each
+// feature, the middle of which is the face as it is stored.
 type Layer struct {
 	Animation *anim.Animation
 	Seconds   float64
+
+	// FromClip measures how far the layer moves a joint from where the clip
+	// itself has it at Rest, in seconds, rather than from where the mesh
+	// rests it. The two are the same for Victoria 3, whose clips hold the
+	// joints where the mesh rests them at the time the attribute's default
+	// picks. Crusader Kings 3 authors the clips of its heads with the root
+	// at the origin, where the mesh rests it at the height of the chest:
+	// measured from the mesh, every one of its thirty-odd clips would lift
+	// the head by that height again.
+	FromClip bool
+	Rest     float64
 }
 
 // Matrices returns the skin matrix of each bone of a skeleton at a time, in
@@ -157,7 +168,12 @@ func Pinned(animation *anim.Animation, skeleton []mesh.Bone, seconds float64, lo
 				continue
 			}
 
-			undoRest, ok := restLocal[index].Inverse()
+			rested := restLocal[index]
+			if layer.FromClip {
+				rested = transformOf(layer.Animation.At(joint, layer.Rest, false))
+			}
+
+			undoRest, ok := rested.Inverse()
 			if !ok {
 				continue
 			}

@@ -122,11 +122,12 @@ type gpuPart struct {
 	// pieces.
 	attributes []model.Attribute
 
-	// additive are the additive animations of the part's skeleton, and
-	// playing the time along each that the attributes have picked; see
-	// morph.go.
+	// additive are the additive animations of the part's skeleton, playing
+	// the time along each that the attributes have picked, and resting the
+	// time their defaults pick, which each is measured from; see morph.go.
 	additive []model.Additive
 	playing  []float64
+	resting  []float64
 
 	// occlusion is the colour the part is darkened towards where it is
 	// hidden from the light around it; see occlusion.go.

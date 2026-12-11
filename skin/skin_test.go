@@ -341,6 +341,44 @@ func TestMatricesAddLayers(t *testing.T) {
 	}
 }
 
+// A layer measured from its own clip moves a joint by how far the clip has it
+// from where the clip has it at rest, wherever the mesh rests it: Crusader
+// Kings 3 authors the clips of its heads with the joints at the origin, which
+// measured from the mesh would move the joint by the whole of its rest.
+func TestMatricesAddLayersFromTheirClip(t *testing.T) {
+	skeleton := twoBones()
+	point := [3]float64{0, 6, 0}
+
+	// The child rests five units up in the mesh, and at the origin in the
+	// clip, which moves it one unit left and right of there.
+	rest := anim.Pose{Translation: [3]float32{-1, 0, 0}, Rotation: still, Scale: [3]float32{1, 1, 1}}
+	clip := readAnim(t, buildAnim(2, 3, []jointSpec{{name: "child", changes: "t", rest: rest}},
+		[]float32{-1, 0, 0, 0, 0, 0, 1, 0, 0}, nil, nil))
+
+	for _, test := range []struct {
+		name          string
+		seconds, rest float64
+		want          [3]float64
+	}{
+		{"at rest", 0.5, 0.5, point},
+		{"end", 1, 0.5, [3]float64{1, 6, 0}},
+		{"start", 0, 0.5, [3]float64{-1, 6, 0}},
+		{"resting at the start", 1, 0, [3]float64{2, 6, 0}},
+	} {
+		matrices := Matrices(nil, skeleton, 0, false, Layer{Animation: clip, Seconds: test.seconds, FromClip: true, Rest: test.rest})
+		if got := matrices[1].Point(point); !near(got, test.want) {
+			t.Errorf("%s: the child moves %v to %v, want %v", test.name, point, got, test.want)
+		}
+	}
+
+	// Measured from the mesh instead, the clip pulls the child down to the
+	// origin, by the five units it rests up.
+	matrices := Matrices(nil, skeleton, 0, false, Layer{Animation: clip, Seconds: 0.5})
+	if got, want := matrices[1].Point(point), [3]float64{0, 1, 0}; !near(got, want) {
+		t.Errorf("measured from the mesh, the child moves %v to %v, want %v", point, got, want)
+	}
+}
+
 // A pinned bone is where the pin says, and its children follow it; a layer
 // still moves it from there.
 func TestPinned(t *testing.T) {

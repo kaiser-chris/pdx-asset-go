@@ -59,12 +59,15 @@ func (g *gpuMorph) blend() {
 	copy(g.tangents, g.baseTangents)
 
 	vertices := len(g.positions) / 3
+	blended := false
 
 	for index, shape := range g.shapes {
 		weight := g.weights[index]
 		if weight == 0 || len(shape.Positions) != vertices*3 {
 			continue
 		}
+
+		blended = true
 
 		for value := range g.positions {
 			g.positions[value] += weight * shape.Positions[value]
@@ -76,6 +79,14 @@ func (g *gpuMorph) blend() {
 				g.tangents[vertex*4+axis] += weight * shape.Tangents[vertex*3+axis]
 			}
 		}
+	}
+
+	// A piece of no shape weighted is left as it is stored, to the bit, so
+	// that morphing back draws exactly what was drawn before morphing: the
+	// stored normals are not all of unit length to the last bit, and
+	// normalising them moves the odd pixel at an edge.
+	if !blended {
+		return
 	}
 
 	for vertex := range vertices {
@@ -98,14 +109,17 @@ func normalise(direction []float32) {
 }
 
 // play picks the time along each additive animation of a part that the
-// values of the attributes driving it give, and reports whether any changed.
-// An additive animation no attribute drives is not played.
-func (p *gpuPart) play(values map[string]float64) bool {
+// values of the attributes driving it give, and the time their defaults give,
+// which is where the animation leaves the joints as they are, and reports
+// whether any changed. An additive animation no attribute drives is not
+// played.
+func (p *gpuPart) play(values, defaults map[string]float64) bool {
 	if len(p.additive) == 0 {
 		return false
 	}
 
 	playing := make([]float64, len(p.additive))
+	resting := make([]float64, len(p.additive))
 
 	for index, additive := range p.additive {
 		value, ok := values[additive.ID]
@@ -116,24 +130,31 @@ func (p *gpuPart) play(values map[string]float64) bool {
 		}
 
 		playing[index] = additive.At(value)
+		resting[index] = additive.At(defaults[additive.ID])
 	}
 
-	if slices.Equal(playing, p.playing) {
+	if slices.Equal(playing, p.playing) && slices.Equal(resting, p.resting) {
 		return false
 	}
 
-	p.playing = playing
+	p.playing, p.resting = playing, resting
 
 	return true
 }
 
-// layers are the additive animations a part plays, at the times picked.
+// layers are the additive animations a part plays, at the times picked, each
+// measured from where it has the joints at its default; see skin.Layer.
 func (p *gpuPart) layers() []skin.Layer {
 	var layers []skin.Layer
 
 	for index, seconds := range p.playing {
 		if seconds >= 0 && index < len(p.additive) && p.additive[index].Animation != nil {
-			layers = append(layers, skin.Layer{Animation: p.additive[index].Animation, Seconds: seconds})
+			layers = append(layers, skin.Layer{
+				Animation: p.additive[index].Animation,
+				Seconds:   seconds,
+				FromClip:  true,
+				Rest:      p.resting[index],
+			})
 		}
 	}
 
@@ -179,6 +200,7 @@ func (m *Model) Morph(attributes map[string]float64) {
 
 		weights := map[string]float32{}
 		values := map[string]float64{}
+		defaults := map[string]float64{}
 
 		for _, attribute := range part.attributes {
 			value := attribute.Default + attributes[attribute.Name]
@@ -187,10 +209,11 @@ func (m *Model) Morph(attributes map[string]float64) {
 				weights[attribute.BlendShape] += float32(value)
 			} else {
 				values[attribute.Animation] += value
+				defaults[attribute.Animation] += attribute.Default
 			}
 		}
 
-		if part.play(values) {
+		if part.play(values, defaults) {
 			reposed = true
 		}
 
