@@ -97,6 +97,12 @@ uniform vec4 lightColorFalloff[maxLights];
 uniform vec4 lightDirectionKind[maxLights];
 uniform vec4 lightCones[maxLights];
 
+// translucency is 1 to light skin as Crusader Kings 3 does, letting the lights
+// through the parts that are translucent, and glowing nothing; see
+// translucentLight.
+uniform float translucency;
+uniform float translucent;
+
 // Where the shadows of the lights marked in the third of their cones are cast
 // from: whether there are any, the matrix that takes a place to where it lies
 // in the depth the shadow camera saw, that depth, and how soft a shadow's edge
@@ -440,6 +446,9 @@ float shadowTerm(vec3 normal)
     return mix(1.0, lit / 25.0, shadowSoftness.y);
 }
 
+// The light through skin, declared here for environmentLight; see below.
+vec3 translucentLight(vec3 normal, vec3 towardsLight, vec3 towardsViewer, vec3 color, float shadow, float thickness, vec3 diffuseColor, vec3 albedo, vec3 diffuseEnvironment);
+
 // The light of the environment's lights and its cubemap on a surface, as the
 // games' portrait shader adds them up: the light of each light, diffuse and
 // specular, the light of the cubemap, and the light skin lets through.
@@ -455,6 +464,11 @@ vec3 environmentLight(vec3 normal, vec3 towardsViewer, vec3 diffuseColor, vec3 r
     float roughness = mix(perceptual, perceptual * perceptual, metalness);
     vec3 light = vec3(0.0);
     float shadow = shadowTerm(normal);
+
+    // The light the environment sheds on the surface, which the light
+    // through skin takes in as well.
+    vec3 diffuseEnvironment = environmentIrradiance(normal) / pi * diffuseColor * environmentIntensity;
+    bool throughSkin = translucency > 0.5 && translucent > 0.5 && subsurface > 0.0;
 
     for (int index = 0; index < maxLights; index++)
     {
@@ -498,6 +512,13 @@ vec3 environmentLight(vec3 normal, vec3 towardsViewer, vec3 diffuseColor, vec3 r
 
         light += color * diffuseColor * lit / pi;
         light += color * engineSpecular(normal, towardsLight, towardsViewer, roughness, reflectance) * lit;
+
+        if (throughSkin)
+        {
+            vec3 reaching = colorFalloff.rgb * strength;
+            float shade = lightCones[index].z > 0.5 ? shadow : 1.0;
+            light += translucentLight(normal, towardsLight, towardsViewer, reaching, shade, subsurface, diffuseColor, albedo, diffuseEnvironment);
+        }
     }
 
     // The environment lights the surface as the games' CalculateLightingFromIBL
@@ -506,7 +527,7 @@ vec3 environmentLight(vec3 normal, vec3 towardsViewer, vec3 diffuseColor, vec3 r
     // little towards the normal from the mirror's, blurred by the roughness as
     // their BurleyToMipSimple does and faded as much as a rough surface's
     // microfacets turn the light away.
-    light += environmentIrradiance(normal) / pi * diffuseColor * environmentIntensity;
+    light += diffuseEnvironment;
 
     vec3 mirrored = reflect(-towardsViewer, normal);
     float smoothness = clamp(1.0 - roughness, 0.0, 1.0);
@@ -523,11 +544,41 @@ vec3 environmentLight(vec3 normal, vec3 towardsViewer, vec3 diffuseColor, vec3 r
     // Skin glows a little of its own hue, at full brightness, where the
     // properties map's red says light goes through it: the games' fake
     // subsurface scattering.
-    float brightest = max(max(albedo.r, albedo.g), albedo.b);
-    vec3 hue = brightest > 0.0 ? albedo / brightest : vec3(0.0);
-    light += hue * subsurface * 0.5 * diffuseColor;
+    if (translucency < 0.5)
+    {
+        float brightest = max(max(albedo.r, albedo.g), albedo.b);
+        vec3 hue = brightest > 0.0 ? albedo / brightest : vec3(0.0);
+        light += hue * subsurface * 0.5 * diffuseColor;
+    }
 
     return light;
+}
+
+// The light of one light that comes through skin, as Crusader Kings 3's
+// CalculateLightingTranslucent has it for the properties its skin gives:
+// light from behind the surface seen through it, bent a little by the
+// normal, light from in front wrapped a fifth round the surface, and the
+// light of the environment, as thick as the properties map's red says, and
+// coloured twice by the skin: by its colour, and by its hue at full
+// brightness, read from its colour as stored, which is how its SKIN_SCATTERING
+// tints it. A shadow takes away all but a little of the light.
+vec3 translucentLight(vec3 normal, vec3 towardsLight, vec3 towardsViewer, vec3 color, float shadow, float thickness, vec3 diffuseColor, vec3 albedo, vec3 diffuseEnvironment)
+{
+    const float distortion = 0.3;
+    const float exponent = 2.0;
+    const float wrap = 0.2;
+
+    vec3 stored = pow(albedo, vec3(1.0 / gamma));
+    float brightest = max(max(stored.r, stored.g), stored.b);
+    vec3 hue = brightest > 0.0 ? stored / brightest : vec3(0.0);
+    vec3 tint = hue * diffuseColor;
+
+    vec3 halfway = normalize(towardsLight + normal * distortion);
+    float wrapped = max(0.0, (dot(normal, towardsLight) + wrap) / (1.0 + wrap));
+    float seen = pow(clamp(dot(towardsViewer, -halfway), 0.0, 1.0), exponent + 1e-5);
+    vec3 attenuation = color * clamp(shadow + wrap * thickness * 0.2, 0.0, 1.0);
+
+    return ((seen + diffuseEnvironment) + wrapped) * attenuation * thickness * diffuseColor * tint;
 }
 
 // One channel of John Hable's curve.

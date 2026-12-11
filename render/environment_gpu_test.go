@@ -110,3 +110,54 @@ func TestMetalShinesAsTheGamesSquareItsRoughness(t *testing.T) {
 		t.Errorf("the middle of a metal of roughness 0.4 = %v, want %d, not the %d of an unsquared roughness", got, want, unsquared)
 	}
 }
+
+// Under a Lighting of Translucency skin glows nothing of its own, as Crusader
+// Kings 3's does not, and lets the lights through where its properties map's
+// red says: lit only from behind, a quad of skin shows the light, where a
+// part of another effect stays dark.
+func TestTranslucencyLetsTheLightThroughSkin(t *testing.T) {
+	renderer := withRenderer(t)
+
+	upload := func(shader string) *Model {
+		built := matteModel(t, meshtest.Quad(2, 2), shader, nil)
+		built.Parts[0].Textures.Diffuse = pixelOf([4]byte{255, 128, 64, 0})
+		built.Parts[0].Textures.Properties = pixelOf([4]byte{255, 0, 0, 255})
+
+		uploaded, err := renderer.Upload(built)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(uploaded.Unload)
+
+		return uploaded
+	}
+
+	skin, attachment := upload("portrait_skin"), upload("portrait_attachment")
+
+	// In the dark, the skin of the other games glows its own red.
+	look := DefaultLook
+	look.Lighting = &Lighting{}
+
+	if glowing := centre(drawWith(t, renderer, skin, look)); dominant(glowing) != "red" || glowing.R < 100 {
+		t.Errorf("skin in the dark = %v, want it glowing red", glowing)
+	}
+
+	look.Lighting = &Lighting{Translucency: true}
+
+	if dark := centre(drawWith(t, renderer, skin, look)); dark.R > 10 {
+		t.Errorf("skin in the dark under Translucency = %v, want it dark", dark)
+	}
+
+	// A white light behind the quad, shining towards the camera, reaches
+	// none of its front but through skin.
+	look.Lighting.Lights = []Light{{Kind: LightDirectional, Direction: [3]float32{0, 0, -1}, Color: [3]float32{4, 4, 4}}}
+
+	if through := centre(drawWith(t, renderer, skin, look)); dominant(through) != "red" || through.R < 100 {
+		t.Errorf("skin lit from behind = %v, want the light through it, in its colour", through)
+	}
+
+	if behind := centre(drawWith(t, renderer, attachment, look)); behind.R > 10 {
+		t.Errorf("an attachment lit from behind = %v, want it dark", behind)
+	}
+}

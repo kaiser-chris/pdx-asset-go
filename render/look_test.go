@@ -17,8 +17,9 @@ func TestLook(t *testing.T) {
 		want    partLook
 	}{
 		{"standard", "", partLook{}},
-		{"portrait_skin", "", partLook{palette: true}},
-		{"portrait_skin_face", "", partLook{palette: true}},
+		{"portrait_skin", "", partLook{palette: true, translucent: true}},
+		{"portrait_skin_face", "", partLook{palette: true, translucent: true}},
+		{"portrait_teeth", "", partLook{shadowless: true, translucent: true}},
 		{"portrait_hair", "", partLook{palette: true, paletteKind: paletteHair, cutout: true, twoSided: true}},
 		{"portrait_hair_alpha", "", partLook{palette: true, paletteKind: paletteHair, cutout: true, twoSided: true, shadowless: true}},
 		{"portrait_hair_double_sided", "", partLook{palette: true, paletteKind: paletteHairWhole, cutout: true, twoSided: true, shadowless: true}},

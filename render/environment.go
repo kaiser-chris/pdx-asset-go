@@ -115,6 +115,14 @@ type Lighting struct {
 	Exposure                    float32
 	ValueScale, SaturationScale float32
 	ColorBalance                [3]float32
+
+	// Translucency lights skin as Crusader Kings 3 does: the lights shine
+	// through its skin and teeth where their properties maps' red says, as
+	// its TRANSLUCENCY does, and nothing glows of its own hue, as the fake
+	// subsurface scattering of Victoria 3 and Europa Universalis 5 makes
+	// every part do where that red is, which in a dark place leaves skin
+	// lit by its own red glow.
+	Translucency bool
 }
 
 // Environment is a cubemap of a model's surroundings on the GPU, in the games'
@@ -332,6 +340,7 @@ func (r *Renderer) applyLighting(lighting *Lighting) {
 
 	rl.SetShaderValue(r.shader, r.lit.grading, []float32{value, saturation, orOne(lighting.Exposure)}, rl.ShaderUniformVec3)
 	rl.SetShaderValue(r.shader, r.lit.balance, balance[:], rl.ShaderUniformVec3)
+	rl.SetShaderValue(r.shader, r.lit.translucency, []float32{boolFloat(lighting.Translucency)}, rl.ShaderUniformFloat)
 }
 
 // orOne is a scale, or one for none.
@@ -358,7 +367,7 @@ type lightingLocations struct {
 	enabled, count                                     int32
 	positionRadius, colorFalloff, directionKind, cones int32
 	environment, irradiance, levels, intensity         int32
-	tonemap, grading, balance                          int32
+	tonemap, grading, balance, translucency            int32
 	shadowed, lightSpace, shadowSoftness, shadowMap    int32
 }
 
@@ -380,6 +389,7 @@ func locateLighting(shader rl.Shader) lightingLocations {
 		tonemap:        location("tonemapCurve"),
 		grading:        location("grading"),
 		balance:        location("colorBalance"),
+		translucency:   location("translucency"),
 		shadowed:       location("shadowed"),
 		lightSpace:     location("lightSpace"),
 		shadowSoftness: location("shadowSoftness"),

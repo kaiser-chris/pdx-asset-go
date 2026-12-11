@@ -47,6 +47,7 @@ type Renderer struct {
 
 	// The switches of the shader set for every part; see look.go.
 	usePalette, paletteKind, cutout, coverage, blended, noMetal, atlas, tinted, foliage int32
+	translucent                                                                         int32
 
 	// The uniforms of the accessory a part is coloured and surfaced with. Its
 	// textures are bound to texture units of their own: the mask to the unit
@@ -178,6 +179,7 @@ func NewRenderer() (*Renderer, error) {
 		atlas:               rl.GetShaderLocation(shader, "atlas"),
 		tinted:              rl.GetShaderLocation(shader, "tinted"),
 		foliage:             rl.GetShaderLocation(shader, "foliage"),
+		translucent:         rl.GetShaderLocation(shader, "translucent"),
 		accessory:           rl.GetShaderLocation(shader, "accessory"),
 		accessoryLayout:     rl.GetShaderLocation(shader, "accessoryLayout"),
 		accessoryColours:    rl.GetShaderLocation(shader, "accessoryColours"),

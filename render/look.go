@@ -66,6 +66,12 @@ type partLook struct {
 	// parts whose effect has no shadow effect beside it in portrait.shader,
 	// such as the eyes and the eyelashes, which would darken the cheeks.
 	shadowless bool
+
+	// translucent lets the lights through the part where the properties
+	// map's red says, under a Lighting of Translucency: Crusader Kings 3's
+	// effects of skin and teeth, portrait_skin, portrait_skin_face and
+	// portrait_teeth, which it gives SKIN_SCATTERING and TRANSLUCENCY.
+	translucent bool
 }
 
 // Words in the names of the games' effects, and what they say of how a part
@@ -101,6 +107,10 @@ var (
 	// patterned kin, which they keep for glass and lace. Hair is drawn with
 	// it as well, but is cut out, which leaves its strands crisp.
 	coverageWords = []string{"attachment"}
+
+	// translucentWords are the effects Crusader Kings 3 lets the lights
+	// through: those of skin and of teeth.
+	translucentWords = []string{"skin", "teeth"}
 )
 
 // lookOf is how the shader draws a part. A part without an effect, such as
@@ -132,6 +142,7 @@ func lookOf(part *model.Part) partLook {
 	look.patterned = containsAny(name, patternWords)
 	look.paletteKind = paletteKindOf(name)
 	look.shadowless = slices.Contains(shadowlessEffects, name)
+	look.translucent = containsAny(name, translucentWords)
 
 	return look
 }
@@ -244,6 +255,7 @@ func (m *Model) drawPart(part *gpuPart, transform rl.Matrix, stage drawStage) {
 	rl.SetShaderValue(r.shader, r.atlas, []float32{boolFloat(look.atlas)}, rl.ShaderUniformFloat)
 	rl.SetShaderValue(r.shader, r.tinted, []float32{boolFloat(look.tinted)}, rl.ShaderUniformFloat)
 	rl.SetShaderValue(r.shader, r.foliage, []float32{boolFloat(look.foliage)}, rl.ShaderUniformFloat)
+	rl.SetShaderValue(r.shader, r.translucent, []float32{boolFloat(look.translucent)}, rl.ShaderUniformFloat)
 
 	interval := colorMaskInterval(part, r.lookInterval)
 	rl.SetShaderValue(r.shader, r.colorMaskInterval, interval[:], rl.ShaderUniformVec2)
