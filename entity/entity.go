@@ -478,17 +478,39 @@ func (l *Loader) byName(origin database.Origin, reference string) (folders.File,
 }
 
 // placedSettings are mesh settings, with where they were written, which is
-// what the textures they name are relative to.
+// what the textures they name are relative to. Settings an entity fills in
+// from its pdxmesh's keep where each texture they take from those was
+// written, in inherited.
 type placedSettings struct {
 	asset.MeshSettings
 
-	origin database.Origin
+	origin    database.Origin
+	inherited map[string]database.Origin
+}
+
+// originOf is where a texture the settings name was written.
+func (p placedSettings) originOf(name string) database.Origin {
+	if origin, ok := p.inherited[name]; ok {
+		return origin
+	}
+
+	return p.origin
 }
 
 type settingsList []placedSettings
 
 // settingsOf collects the mesh settings that apply to an entity: those of its
 // pdxmesh, overridden by the entity's own, which the game reads in that order.
+//
+// An entity's settings change only what they say. A Game of Thrones gives
+// each colour of its eyelashes an entity whose settings name nothing but
+// another diffuse map:
+//
+//	meshsettings = { name = "male_eyelashesShape" index = 0 texture_diffuse = "male_dark_eyelashes_diffuse.dds" }
+//
+// and the game draws them with the effect and the other maps of the
+// pdxmesh's settings for that shape still. Taken for the whole, they named
+// no effect, and the lashes were drawn opaque, as solid bars.
 func settingsOf(entity *asset.Entity, definition *asset.Mesh) settingsList {
 	var list settingsList
 
@@ -496,11 +518,89 @@ func settingsOf(entity *asset.Entity, definition *asset.Mesh) settingsList {
 		list = append(list, placedSettings{MeshSettings: settings, origin: definition.Origin()})
 	}
 
+	own := make(settingsList, 0, len(entity.Settings))
+
 	for _, settings := range entity.Settings {
-		list = append(list, placedSettings{MeshSettings: settings, origin: entity.Origin()})
+		placed := placedSettings{MeshSettings: settings, origin: entity.Origin()}
+
+		if base, found := list.find(settings.Name, settings.Index); found {
+			placed = filledIn(placed, base)
+		}
+
+		own = append(own, placed)
 	}
 
-	return list
+	return append(list, own...)
+}
+
+// filledIn fills in what settings leave out from base: the textures, the
+// effect and how it is drawn. The textures taken keep where base wrote them.
+func filledIn(settings, base placedSettings) placedSettings {
+	// entity is what the settings say themselves, before they are filled in.
+	entity := settings.MeshSettings
+	inherited := map[string]database.Origin{}
+
+	take := func(field *string, from string) {
+		if *field != "" || from == "" {
+			return
+		}
+
+		*field = from
+		inherited[from] = base.originOf(from)
+	}
+
+	take(&settings.Diffuse, base.Diffuse)
+	take(&settings.Normal, base.Normal)
+	take(&settings.Specular, base.Specular)
+
+	for _, slot := range base.Textures {
+		if slices.ContainsFunc(settings.Textures, func(own asset.Texture) bool { return own.Index == slot.Index }) {
+			continue
+		}
+
+		settings.Textures = append(settings.Textures, slot)
+
+		if !named(entity, slot.File) {
+			inherited[slot.File] = base.originOf(slot.File)
+		}
+	}
+
+	if settings.Shader == "" {
+		settings.Shader, settings.ShaderFile = base.Shader, base.ShaderFile
+	}
+
+	if settings.ShaderFile == "" {
+		settings.ShaderFile = base.ShaderFile
+	}
+
+	if _, given := settings.ShadowShader.Get(); !given {
+		settings.ShadowShader = base.ShadowShader
+	}
+
+	if len(settings.ShaderDefines) == 0 {
+		settings.ShaderDefines = base.ShaderDefines
+	}
+
+	if settings.Subpass == "" {
+		settings.Subpass = base.Subpass
+	}
+
+	if settings.RasterizerState == "" {
+		settings.RasterizerState = base.RasterizerState
+	}
+
+	settings.ShadowOnly = settings.ShadowOnly || base.ShadowOnly
+
+	if len(inherited) > 0 {
+		settings.inherited = inherited
+	}
+
+	return settings
+}
+
+// named says settings name a texture themselves, among their three maps.
+func named(settings asset.MeshSettings, file string) bool {
+	return file == settings.Diffuse || file == settings.Normal || file == settings.Specular
 }
 
 // find returns the settings for one mesh of a shape: the last that names the
@@ -603,19 +703,21 @@ func (l *Loader) texture(settings placedSettings, name string, colour bool, subj
 		missing, instead = l.MissingTexture, "drawn with the texture of a missing one"
 	}
 
+	origin := settings.originOf(name)
+
 	note := func(format string, args ...any) {
-		collector.Addf(report.SeverityWarning, settings.origin.Source, settings.origin.Path, settings.origin.Line, 0, subject, format, args...)
+		collector.Addf(report.SeverityWarning, origin.Source, origin.Path, origin.Line, 0, subject, format, args...)
 	}
 
-	relative := asset.Resolve(settings.origin, name)
+	relative := asset.Resolve(origin, name)
 
 	found, ok := l.set.Find(relative)
 	if !ok {
-		found, ok = l.lookUp(settings.origin, name, note)
+		found, ok = l.lookUp(origin, name, note)
 	}
 
 	if !ok {
-		found, ok = l.byName(settings.origin, name)
+		found, ok = l.byName(origin, name)
 	}
 
 	switch {

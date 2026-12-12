@@ -188,8 +188,8 @@ func TestLoadSaysWhereTheTexturesAre(t *testing.T) {
 		t.Errorf("properties = %+v, found through ../", files.Properties)
 	}
 
-	// The painted entity names no normal map, and a diffuse map that a
-	// stand in is drawn with when it cannot be read.
+	// The painted entity names a diffuse map that a stand in is drawn with
+	// when it cannot be read, and takes the normal map of its pdxmesh.
 	tree(t, game, map[string][]byte{"gfx/models/statue/painted_diffuse.png": []byte("rubbish")})
 	loader.Forget()
 	loader.MissingTexture = texture.Checkerboard()
@@ -199,8 +199,8 @@ func TestLoadSaysWhereTheTexturesAre(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if files := painted.Parts[0].Textures.Files; files.Diffuse.Found() || files.Normal.Found() {
-		t.Errorf("files = %+v, want none for a stand in and a map not named", files)
+	if files := painted.Parts[0].Textures.Files; files.Diffuse.Found() || files.Normal.Relative != "gfx/models/statue/statue_normal.png" {
+		t.Errorf("files = %+v, want none for a stand in and the pdxmesh's normal map", files)
 	}
 }
 
@@ -227,10 +227,54 @@ func TestLoadFollowsClonesAndOverrides(t *testing.T) {
 		t.Errorf("painted part = shader %q, diffuse %+v, want the entity's own", part.Shader, part.Textures.Diffuse)
 	}
 
-	// The entity's settings replace the mesh's whole, textures it does not
-	// name included.
-	if part.Textures.Normal != nil {
-		t.Error("the overridden settings kept the mesh's normal map")
+	// What the entity's settings do not name, they take from the mesh's.
+	if part.Textures.Normal == nil || part.Textures.Properties == nil {
+		t.Error("the overridden settings lost the mesh's other maps")
+	}
+}
+
+// An entity's settings that name only another diffuse map, as A Game of
+// Thrones' eyelashes and the games' own eyes of other colours do, draw with
+// the effect and the other maps of the pdxmesh's, found where the pdxmesh
+// names them however far from it the entity is written.
+func TestLoadFillsInSettingsFromTheMesh(t *testing.T) {
+	root := statueGame(t)
+
+	tree(t, root, map[string][]byte{
+		"gfx/models/elsewhere/deeper/dark.asset": []byte(`
+entity = {
+	name = "dark_entity"
+	pdxmesh = "statue_mesh"
+	meshsettings = { name = "quadShape" index = 0 texture_diffuse = "dark_diffuse.png" }
+}
+`),
+		"gfx/models/elsewhere/deeper/dark_diffuse.png": picture(t, green),
+	})
+
+	set := folders.Open([]folders.Source{{Name: "game", Path: root}})
+	loader := NewLoader(set, asset.Load(set))
+
+	dark, diagnostics, err := loader.Load("dark_entity")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part := dark.Parts[0]
+	if part.Shader != "standard" {
+		t.Errorf("shader %q, want the pdxmesh's standard", part.Shader)
+	}
+
+	files := part.Textures.Files
+	if files.Diffuse.Relative != "gfx/models/elsewhere/deeper/dark_diffuse.png" {
+		t.Errorf("diffuse %+v, want the entity's own", files.Diffuse)
+	}
+
+	if files.Normal.Relative != "gfx/models/statue/statue_normal.png" || files.Properties.Relative != "gfx/models/shared/shared_properties.png" {
+		t.Errorf("normal %+v and properties %+v, want the pdxmesh's, found from where it is written", files.Normal, files.Properties)
+	}
+
+	if len(diagnostics) > 0 {
+		t.Errorf("diagnostics %v", diagnostics)
 	}
 }
 

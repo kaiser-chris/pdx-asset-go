@@ -250,8 +250,8 @@ func Shared(host []mat.Transform, hostSkeleton, skeleton []mesh.Bone) []mat.Tran
 // least as long as the attributes they stand in for.
 //
 // joints and weights hold mesh.JointsPerVertex bone indices and shares per
-// vertex, as a mesh.Skin does; a bone of -1 or a weight of zero leaves that
-// influence out. Positions are moved by the weighted sum of the matrices,
+// vertex, as a mesh.Skin does, and are read as the games read them, which
+// shares says. Positions are moved by the weighted sum of the matrices,
 // normals by its inverse transpose, and tangents by its linear part, which is
 // how the games' shaders move them. A vertex no bone moves is left where it
 // is.
@@ -263,14 +263,21 @@ func Apply(positions, normals, tangents []float32, joints []int32, weights []flo
 		var blended mat.Transform
 		moved := false
 
-		for influence := 0; influence < mesh.JointsPerVertex; influence++ {
-			at := vertex*mesh.JointsPerVertex + influence
-			if at >= len(joints) || at >= len(weights) {
-				break
-			}
+		// A vertex past the end of the skin has no bones, and stays put.
+		var (
+			bones []int32
+			share [mesh.JointsPerVertex]float64
+		)
 
-			bone, weight := joints[at], weights[at]
-			if bone < 0 || int(bone) >= len(matrices) || weight == 0 {
+		at := vertex * mesh.JointsPerVertex
+		if at+mesh.JointsPerVertex <= len(joints) && at+mesh.JointsPerVertex <= len(weights) {
+			bones = joints[at : at+mesh.JointsPerVertex]
+			share = shares(bones, weights[at:at+mesh.JointsPerVertex], len(matrices))
+		}
+
+		for influence, bone := range bones {
+			weight := share[influence]
+			if weight == 0 {
 				continue
 			}
 
@@ -279,14 +286,14 @@ func Apply(positions, normals, tangents []float32, joints []int32, weights []flo
 
 			for row := range 3 {
 				for column := range 3 {
-					blended.Linear[row][column] += float64(weight) * matrix.Linear[row][column]
+					blended.Linear[row][column] += weight * matrix.Linear[row][column]
 				}
 
-				blended.Offset[row] += float64(weight) * matrix.Offset[row]
+				blended.Offset[row] += weight * matrix.Offset[row]
 			}
 		}
 
-		at := vertex * 3
+		at = vertex * 3
 
 		if !moved {
 			copy(outPositions[at:at+3], positions[at:at+3])
@@ -357,4 +364,49 @@ func unit(v [3]float64) [3]float64 {
 	}
 
 	return [3]float64{v[0] / length, v[1] / length, v[2] / length}
+}
+
+// shares works out how much each bone of a vertex moves it, as the games'
+// vertex shaders do: they take the first three weights a file stores and give
+// the fourth bone what is left of one, whatever the file stores for it. Most
+// files store the same, but some do not, and models of mods exported by other
+// tools store weights that come to more than one, which would carry a vertex
+// out along with the bone's place, drawing hair and eyelashes as spikes.
+//
+// A share that falls to no bone, -1 or one past the matrices, is left out,
+// and the others are scaled to come to one again: what the games do with it
+// cannot be read from their shaders, and a vertex moved by less or more than
+// a whole is drawn away from where its bones put it.
+func shares(joints []int32, weights []float32, bones int) [mesh.JointsPerVertex]float64 {
+	var share [mesh.JointsPerVertex]float64
+
+	left := 1.0
+
+	for influence := range mesh.JointsPerVertex - 1 {
+		share[influence] = float64(weights[influence])
+		left -= share[influence]
+	}
+
+	share[mesh.JointsPerVertex-1] = left
+
+	kept, lost := 0.0, false
+
+	for influence, bone := range joints {
+		if bone < 0 || int(bone) >= bones {
+			lost = lost || share[influence] != 0
+			share[influence] = 0
+
+			continue
+		}
+
+		kept += share[influence]
+	}
+
+	if lost && kept != 0 {
+		for influence := range share {
+			share[influence] /= kept
+		}
+	}
+
+	return share
 }

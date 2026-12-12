@@ -446,3 +446,39 @@ func TestShared(t *testing.T) {
 		t.Errorf("a bone the host does not have = %+v, want it at rest", shared[2])
 	}
 }
+
+// The games give the fourth bone of a vertex what the first three leave of
+// one, whatever the file stores for it, so a skin whose weights come to more
+// than one still moves its vertex by a whole. Moved by more, a vertex would
+// be carried out along with the bone's place, as mods' hair is.
+func TestApplyGivesTheFourthBoneWhatIsLeft(t *testing.T) {
+	moved := mat.Identity()
+	moved.Offset = [3]float64{10, 0, 0}
+
+	matrices := []mat.Transform{mat.Identity(), moved}
+
+	positions := []float32{0, 5, 0}
+	outPositions := make([]float32, 3)
+	outNormals := make([]float32, 3)
+	outTangents := make([]float32, 4)
+
+	// The file says a quarter of bone one, but what is left by the first
+	// three is half.
+	Apply(positions, []float32{0, 1, 0}, []float32{1, 0, 0, 1},
+		[]int32{0, 0, 0, 1}, []float32{0.25, 0.25, 0, 0.25}, matrices,
+		outPositions, outNormals, outTangents)
+
+	if !near3(outPositions, []float32{5, 5, 0}) {
+		t.Errorf("the vertex is at %v, want halfway, five along x", outPositions)
+	}
+
+	// Weights that come to more than one, with no fourth bone to take the
+	// difference, are scaled to come to one.
+	Apply(positions, []float32{0, 1, 0}, []float32{1, 0, 0, 1},
+		[]int32{0, 1, -1, -1}, []float32{1, 1, 0, 0}, matrices,
+		outPositions, outNormals, outTangents)
+
+	if !near3(outPositions, []float32{5, 5, 0}) {
+		t.Errorf("weights of two put the vertex at %v, want halfway, five along x", outPositions)
+	}
+}

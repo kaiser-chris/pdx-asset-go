@@ -164,3 +164,60 @@ func TestSampleFiltered(t *testing.T) {
 		t.Error("sampled an empty image")
 	}
 }
+
+// solidDXT1 is a DXT1 block every pixel of which is one colour, given as
+// five, six and five bits of red, green and blue.
+func solidDXT1(colour uint16) []byte {
+	return []byte{byte(colour), byte(colour >> 8), 0, 0, 0, 0, 0, 0}
+}
+
+// A mipmap level is read as an image of its own, whatever its pixels are:
+// here each level is a colour of its own, as a mod that keeps data in its
+// smaller levels has them, rather than the largest made smaller.
+func TestLevel(t *testing.T) {
+	var data []byte
+
+	// Eight by eight pixels are four blocks, four by four and two by two
+	// one each.
+	for range 4 {
+		data = append(data, solidDXT1(0xf800)...)
+	}
+
+	data = append(data, solidDXT1(0x07e0)...)
+	data = append(data, solidDXT1(0x001f)...)
+
+	image := &Image{Width: 8, Height: 8, Format: DXT1, Levels: 3, Data: data}
+
+	for level, want := range []struct {
+		size   int
+		colour [4]byte
+	}{
+		{8, [4]byte{255, 0, 0, 255}},
+		{4, [4]byte{0, 255, 0, 255}},
+		{2, [4]byte{0, 0, 255, 255}},
+	} {
+		got, ok := image.Level(level)
+		if !ok || got.Width != want.size || got.Height != want.size || got.Levels != 1 {
+			t.Fatalf("level %d = %+v, %v; want %d pixels square", level, got, ok, want.size)
+		}
+
+		if colour, _ := got.Colour(got.Width-1, got.Height-1); colour != want.colour {
+			t.Errorf("level %d is %v, want %v", level, colour, want.colour)
+		}
+	}
+
+	// A level the image does not hold, or does not have the bytes of, is
+	// not there.
+	if _, ok := image.Level(3); ok {
+		t.Error("a fourth level of three was read")
+	}
+
+	if _, ok := image.Level(-1); ok {
+		t.Error("a level before the first was read")
+	}
+
+	cut := &Image{Width: 8, Height: 8, Format: DXT1, Levels: 3, Data: data[:len(data)-1]}
+	if _, ok := cut.Level(2); ok {
+		t.Error("a level whose bytes are cut short was read")
+	}
+}

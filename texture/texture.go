@@ -193,3 +193,46 @@ func (p *Pixels) Set(x, y int, r, g, b, a byte) {
 func (p *Pixels) Image() *Image {
 	return &Image{Width: p.Width, Height: p.Height, Format: RGBA8, Levels: 1, Data: p.Data}
 }
+
+// Level returns one mipmap level of the image as an image of its own, 0
+// being the largest, which holds the bytes of the image rather than a copy of
+// them. A level the image does not hold, or whose bytes it does not have
+// whole, is not there, which the second result says.
+//
+// The smaller levels are not always made from the largest: a tool can write
+// what it likes into them, and some mods keep data there that their shaders
+// read back at one level.
+func (i *Image) Level(level int) (*Image, bool) {
+	if i == nil || level < 0 || level >= i.Levels {
+		return nil, false
+	}
+
+	width, height, at := i.Width, i.Height, 0
+
+	for range level {
+		at += i.Format.levelSize(width, height)
+		width, height = max(width/2, 1), max(height/2, 1)
+	}
+
+	size := i.Format.levelSize(width, height)
+	if size == 0 || at+size > len(i.Data) {
+		return nil, false
+	}
+
+	return &Image{Width: width, Height: height, Format: i.Format, Levels: 1, Data: i.Data[at : at+size : at+size]}, true
+}
+
+// levelSize is how many bytes a level of a width and a height takes, or 0 for
+// a format whose size the package does not know.
+func (f Format) levelSize(width, height int) int {
+	switch {
+	case f.Compressed():
+		return (width + 3) / 4 * ((height + 3) / 4) * f.BlockSize()
+	case f == RGBA8:
+		return width * height * 4
+	case f == RGBA16F:
+		return width * height * 8
+	}
+
+	return 0
+}
