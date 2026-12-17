@@ -143,6 +143,12 @@ const TemplateEthnicity = "ethnicity_template"
 // portrait editor shows one: the template ethnicity with every gene neutral,
 // and that ethnicity, flattened, whose colours a character is picked among.
 // Without the template ethnicity every gene is neutral, and that is said.
+//
+// The parts of the head every character has, such as the eyes and the
+// teeth, are the exception: neutral is their first template, which in
+// Crusader Kings 3 draws no eyes and no teeth, and nobody making a character
+// is offered them to change. So they are what the template ethnicity likeliest
+// gives them, where it lists them, as it does in Crusader Kings 3.
 func (d *Data) Scratch() (*genes.DNA, *genes.Ethnicity, report.Diagnostics) {
 	var diagnostics report.Diagnostics
 
@@ -155,5 +161,29 @@ func (d *Data) Scratch() (*genes.DNA, *genes.Ethnicity, report.Diagnostics) {
 		})
 	}
 
-	return d.Genes.Preview(ethnicity, genes.PreviewNeutral), ethnicity, diagnostics
+	dna := d.Genes.Preview(ethnicity, genes.PreviewNeutral)
+	if ethnicity == nil {
+		return dna, ethnicity, diagnostics
+	}
+
+	likeliest := d.Genes.Preview(ethnicity, genes.PreviewLikeliest)
+
+	for index := range dna.Genes {
+		value := &dna.Genes[index]
+
+		gene, ok := d.Genes.AccessoryGenes.Get(value.Gene)
+		if !ok || !character.EveryHeadHas(gene.Key) {
+			continue
+		}
+
+		if _, listed := ethnicity.Gene(value.Gene); !listed {
+			continue
+		}
+
+		if given, ok := likeliest.Gene(value.Gene); ok {
+			*value = *given
+		}
+	}
+
+	return dna, ethnicity, diagnostics
 }

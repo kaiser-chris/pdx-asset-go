@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
 	"github.com/kaiser-chris/pdx-parser-go/game"
 	"github.com/kaiser-chris/pdx-parser-go/genes"
@@ -32,7 +33,8 @@ entity = { name = "coat_entity" pdxmesh = "coat_mesh" }
 `
 
 // The rest of the portrait: how it is put together, the genes that pick the
-// hair and lay wrinkles, the accessories they pick, and the modifier that
+// hair and the eyes and lay wrinkles, the template ethnicity, the accessories
+// they pick, and the modifier that
 // puts on the coat.
 const (
 	figureSettings = `
@@ -58,6 +60,11 @@ morph_genes = {
 accessory_genes = {
 	hairstyles = {
 		short = { index = 0 male = { 1 = male_hair } }
+		long = { index = 1 male = { 1 = male_hair } }
+	}
+	eye_accessory = {
+		no_eyes = { index = 0 male = { } }
+		normal_eyes = { index = 1 male = { 1 = male_eyes } }
 	}
 }
 special_genes = {
@@ -71,6 +78,12 @@ special_genes = {
 	figureAccessories = `
 male_hair = { entity = { required_tags = "" shared_pose_entity = head entity = "hair_entity" } }
 male_coat = { entity = { required_tags = "" shared_pose_entity = torso entity = "coat_entity" } }
+`
+	figureEthnicities = `
+ethnicity_template = {
+	eye_accessory = { 10 = { name = normal_eyes range = { 0.0 1.0 } } }
+	hairstyles = { 10 = { name = long range = { 0.0 1.0 } } }
+}
 `
 	figureModifiers = `
 clothes = {
@@ -111,6 +124,7 @@ func figureGame(t *testing.T) *folders.Set {
 		"common/genes/test.txt":                     []byte(figureGenes),
 		"gfx/portraits/accessories/test.txt":        []byte(figureAccessories),
 		"gfx/portraits/portrait_modifiers/test.txt": []byte(figureModifiers),
+		"common/ethnicities/test.txt":               []byte(figureEthnicities),
 		"gfx/portraits/decals/wrinkles.png":         red.Bytes(),
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -231,5 +245,32 @@ func TestBuildProblems(t *testing.T) {
 
 	if _, _, err := empty.Build(genes.Male, genes.Dressed{}); err == nil {
 		t.Error("a portrait of folders without a body was built")
+	}
+}
+
+// A character made from scratch is neutral, but for the parts of the head
+// every character has alike, which are as the template ethnicity likeliest
+// gives them: the eyes it lists are drawn, the hair it lists is not.
+func TestScratch(t *testing.T) {
+	d := Read(figureGame(t))
+
+	dna, ethnicity, diagnostics := d.Scratch()
+	if ethnicity == nil || len(diagnostics) != 0 {
+		t.Fatalf("the template ethnicity: %v, %v", ethnicity, diagnostics)
+	}
+
+	if eyes, _ := dna.Dominant("eye_accessory"); eyes.Template != "normal_eyes" {
+		t.Errorf("the eyes are %+v, want the template's normal_eyes", eyes)
+	}
+
+	if hair, _ := dna.Dominant("hairstyles"); hair.Template != "short" {
+		t.Errorf("the hair is %+v, want it neutral, short", hair)
+	}
+
+	d.Ethnicities = database.Table[genes.Ethnicity]{}
+
+	dna, ethnicity, diagnostics = d.Scratch()
+	if eyes, _ := dna.Dominant("eye_accessory"); ethnicity != nil || len(diagnostics) != 1 || eyes.Template != "no_eyes" {
+		t.Errorf("without the template: %v, %v, eyes %+v; want it said, and every gene neutral", ethnicity, diagnostics, eyes)
 	}
 }
