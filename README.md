@@ -27,7 +27,7 @@ without a GPU.
 | [`model`](model) | Turns meshes into geometry a graphics library draws: right handed coordinates, pieces of at most 65535 vertices. | `mesh`, `texture` |
 | [`entity`](entity) | Loads an entity of the `.asset` files by name from a game and its mods, or from a plain folder, with the textures and blend shapes of each part. | `mesh`, `anim`, `texture`, `model`, pdx-parser-go |
 | [`state`](state) | Plays the states of an entity, as its `.asset` definition writes them: the animation each plays, picked by chance among states of one name, and the next state each goes on to. | pdx-parser-go |
-| [`state`](state) | Plays the states of an entity, as its `.asset` definition writes them: the animation each plays, picked by chance among states of one name, and the next state each goes on to. | pdx-parser-go |
+| [`portrait`](portrait) | Reads everything the portrait of a character is made from out of a game and its mods, with the palettes and the textures its genes lay over the skin, and builds the body of a sex and the head, seated on it where the game attaches it, each with the parts the genes and portrait modifiers pick for it. | `entity`, `model`, `texture`, pdx-parser-go |
 | [`render`](render) | Uploads models to the GPU and draws them with a shader that approximates the games' look, from a camera that circles them. | `model`, raylib |
 
 ## Loading and drawing an entity
@@ -46,6 +46,17 @@ viewer.Frame(uploaded.Min, uploaded.Max)
 viewer.Rotate(math.Pi/4, 0.1)
 viewer.Pan(0, viewer.UnitsPerPixel()*100) // the model a hundred pixels down
 viewer.Draw(uploaded) // into viewer.Target()
+```
+
+## Building a portrait
+
+```go
+data := portrait.Read(set) // the genes, the assembly, the palettes and the textures of the genes
+
+c := character.New(data.Genes, genes.Male, dna) // pdx-parser-go: the character as its genes make it
+figure, problems, err := data.Build(c.Sex, c.Dressed()) // the body, and the head seated on it, with their parts
+
+attributes := c.Attributes() // what the genes morph the models by, for render
 ```
 
 ## Coordinates
