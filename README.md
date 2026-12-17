@@ -29,6 +29,7 @@ without a GPU.
 | [`state`](state) | Plays the states of an entity, as its `.asset` definition writes them: the animation each plays, picked by chance among states of one name, and the next state each goes on to. | pdx-parser-go |
 | [`portrait`](portrait) | Reads everything the portrait of a character is made from out of a game and its mods, with the palettes and the textures its genes lay over the skin, and builds the body of a sex and the head, seated on it where the game attaches it, each with the parts the genes and portrait modifiers pick for it. | `entity`, `model`, `texture`, pdx-parser-go |
 | [`render`](render) | Uploads models to the GPU and draws them with a shader that approximates the games' look, from a camera that circles them. | `model`, raylib |
+| [`studio`](studio) | Draws the portrait of a character as the game does: its body and head morphed, coloured, laid with decals, dressed and holding props, posed by an animation on a clock it is given, lit by the game's environments and graded as the game grades them, seen through its cameras or framed on the face or the figure, and drawn into a picture of any size. What it lacks is read off the thread that draws, or there and then for a tool that draws one picture and stops. | `portrait`, `render`, `state`, `anim` |
 
 ## Loading and drawing an entity
 
@@ -58,6 +59,27 @@ figure, problems, err := data.Build(c.Sex, c.Dressed()) // the body, and the hea
 
 attributes := c.Attributes() // what the genes morph the models by, for render
 ```
+
+## Drawing a portrait
+
+```go
+s, _ := studio.New() // needs the OpenGL context from here on
+s.Blocking = true // read what is missing there and then, for one picture
+
+s.Load(data, c.Sex, figure)
+c.SetDrawable(s.Attributes())
+s.Update(c) // dressed, coloured, morphed and laid with decals as c is now
+
+s.Pose(0.5) // the animation half a second in
+
+rl.BeginDrawing() // raylib draws only while drawing is active
+picture := s.Front(1024, 1024, color.RGBA{}) // the whole figure, over a transparent background
+rl.EndDrawing()
+```
+
+An editor that draws every frame leaves `Blocking` off, dresses a character
+with `Dress`, `Reading.Read` on a goroutine of its own and `Take`, and moves
+the clock on by the time each frame took.
 
 ## Coordinates
 
