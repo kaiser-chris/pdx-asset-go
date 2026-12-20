@@ -266,6 +266,7 @@ func (v *Viewer) Draw(models ...*Model) {
 func (v *Viewer) drawModels(models []*Model, shadow *Shadow, lightSpace rl.Matrix, shadowed bool) {
 	camera := v.Camera()
 
+	v.renderer.width, v.renderer.height = v.Size()
 	v.renderer.apply(v.Look, camera.Position)
 	v.renderer.applyShadow(shadow, &v.shadow, lightSpace, shadowed)
 

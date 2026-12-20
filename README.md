@@ -260,8 +260,14 @@ Drawing all of that takes thirteen textures per part, where a material has
 twelve maps of which only a few are free, so the renderer binds them to texture
 units of its own: the mask to the unit raylib keeps for a material's roughness
 map, which a part drawn with a pattern has no tint for, and the rest above the
-four raylib binds a material's own maps to. Sixteen units are what an OpenGL
-3.3 context is sure to have.
+four raylib binds a material's own maps to.
+
+With the shadows, the environment and the occlusion that is more than the
+sixteen textures a shader of OpenGL 3.3 is sure to have. Windows and Linux give
+it more. A Mac does not and refuses the shader, so there the renderer draws what
+the patterns bring into pictures first, in a pass of its own, and the part after
+from those; see `render/patterns.go`. Both draw alike, but for soft edges that
+cover another of the same part.
 
 ## Blend shapes and additive animations
 

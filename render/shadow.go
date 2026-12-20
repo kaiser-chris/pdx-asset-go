@@ -126,7 +126,7 @@ func (s *shadowTarget) draw(renderer *Renderer, shadow *Shadow, models []*Model)
 
 	view, projection := rl.GetMatrixModelview(), rl.GetMatrixProjection()
 
-	renderer.castingShadows = true
+	renderer.castingShadows, renderer.depthOnly = true, true
 
 	for _, drawn := range models {
 		if drawn != nil {
@@ -134,7 +134,7 @@ func (s *shadowTarget) draw(renderer *Renderer, shadow *Shadow, models []*Model)
 		}
 	}
 
-	renderer.castingShadows = false
+	renderer.castingShadows, renderer.depthOnly = false, false
 
 	rl.EndMode3D()
 	rl.EndTextureMode()

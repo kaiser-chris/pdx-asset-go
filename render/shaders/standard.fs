@@ -41,6 +41,12 @@ uniform sampler2D texture3; // tint
 // each channel with the surface it brings, and the colours of the palette.
 // The renderer binds these to texture units of its own rather than to maps of
 // the material, which are all spoken for.
+//
+// They are more textures than every graphics card lets a shader read. Where
+// one does not, the patterns are drawn first, by this shader with PATTERN_PASS
+// defined, into three pictures, and the part after, by it with PATTERNS_DRAWN
+// defined, which reads those; see patterns.go.
+#ifndef PATTERNS_DRAWN
 uniform sampler2D accessoryMask;
 uniform sampler2D accessoryPattern0;
 uniform sampler2D accessoryPattern1;
@@ -54,6 +60,11 @@ uniform sampler2D accessoryProperties0;
 uniform sampler2D accessoryProperties1;
 uniform sampler2D accessoryProperties2;
 uniform sampler2D accessoryProperties3;
+#else
+uniform sampler2D patternColourPicture;
+uniform sampler2D patternNormalPicture;
+uniform sampler2D patternPropertiesPicture;
+#endif
 
 // Whether the part is drawn with its accessory, where each channel's pattern
 // is placed over the surface, as the zoom, the turn in radians and the offset
@@ -174,7 +185,13 @@ uniform float tinted;
 uniform float foliage;
 const vec3 foliageTint = vec3(0.33, 0.35, 0.125);
 
+#ifdef PATTERN_PASS
+layout (location = 0) out vec4 patternColourOut;
+layout (location = 1) out vec4 patternNormalOut;
+layout (location = 2) out vec4 patternPropertiesOut;
+#else
 out vec4 finalColor;
+#endif
 
 // The light is worked out in linear light and only turned back into what a
 // screen shows at the end, the way the games do it.
@@ -253,6 +270,8 @@ vec3 overlayNormal(vec3 base, vec3 overlay)
     return vec3(base.xy + overlay.xy, base.z * overlay.z);
 }
 
+#ifndef PATTERNS_DRAWN
+
 // accessoryChannel lays one channel of the entity's mask into what the
 // patterns bring a pixel, as strongly as the channel covers it: the colour of
 // the pattern, the surface it leans and its material.
@@ -290,20 +309,18 @@ void accessoryChannel(inout vec3 patternColour, inout vec3 patternNormal, inout 
     patternProperties = mix(patternProperties, texture(patternedProperties, where), maskChannel);
 }
 
-// accessoryPaint lays the accessory of a part over a pixel as the games'
-// ApplyVariationPatterns does: what the channels of its mask bring, one after
-// another, multiplies the colour of the part, which keeps the shading its
-// diffuse map has, and darkens it by the occlusion of the pattern's material;
-// the pattern's normal is laid over the part's, and its material takes the
-// place of the part's. The patterns are sampled through the second set of
-// texture coordinates, which is what the games lay them with.
-void accessoryPaint(inout vec3 color, inout vec3 surface, inout vec4 properties, vec2 uv, vec2 patternCoordinates)
+// accessoryPatterns is what the patterns of a part bring a pixel: the channels
+// of its mask one after another, each laying the pattern it picks. The colour
+// is darkened by the occlusion of the pattern's material. The patterns are
+// sampled through the second set of texture coordinates, which is what the
+// games lay them with.
+void accessoryPatterns(out vec3 patternColour, out vec3 patternNormal, out vec4 patternProperties, vec4 properties, vec2 uv, vec2 patternCoordinates)
 {
     vec4 mask = texture(accessoryMask, uv);
 
-    vec3 patternColour = vec3(1.0);
-    vec3 patternNormal = vec3(0.0, 0.0, 1.0);
-    vec4 patternProperties = properties;
+    patternColour = vec3(1.0);
+    patternNormal = vec3(0.0, 0.0, 1.0);
+    patternProperties = properties;
 
     // The occlusion is the red of the pattern's material, of which the
     // part's own red says nothing: the games set it whole before the
@@ -315,7 +332,75 @@ void accessoryPaint(inout vec3 color, inout vec3 surface, inout vec4 properties,
     accessoryChannel(patternColour, patternNormal, patternProperties, mask.b, 2, patternCoordinates, accessoryLayout[2], accessoryPattern2, accessoryNormal2, accessoryProperties2);
     accessoryChannel(patternColour, patternNormal, patternProperties, mask.a, 3, patternCoordinates, accessoryLayout[3], accessoryPattern3, accessoryNormal3, accessoryProperties3);
 
-    color *= patternColour * patternProperties.r;
+    // Some graphics cards blend nothing with nothing to a little less than
+    // nothing, of which the lighting takes a power that is then no number and
+    // loses the pixel its light.
+    patternColour = max(patternColour * patternProperties.r, vec3(0.0));
+    patternProperties = clamp(patternProperties, 0.0, 1.0);
+}
+
+#endif
+
+// hidden says which pixels of a part are not drawn by their alpha: what is cut
+// away, and what the other of the two stages of a part drawn with alpha to
+// coverage draws. Such a part is drawn solid where its alpha is whole, and laid
+// over what is there by its alpha elsewhere.
+bool hidden(float alpha)
+{
+    if (cutout > 0.5 && alpha < 0.5)
+    {
+        return true;
+    }
+
+    bool whole = alpha >= coverageWhole;
+
+    return coverage > 0.5 && coverage < 1.5 && !whole || coverage > 1.5 && (whole || alpha < 1.0 / 255.0);
+}
+
+#ifdef PATTERN_PASS
+
+// The first of two passes: what the patterns bring each pixel of the part.
+void main()
+{
+    vec2 uv = atlas > 0.5 ? fragTexCoord2 : fragTexCoord;
+
+    if (hidden(texture(texture0, uv).a))
+    {
+        discard;
+    }
+
+    vec3 patternColour;
+    vec3 patternNormal;
+    vec4 patternProperties;
+    accessoryPatterns(patternColour, patternNormal, patternProperties, texture(texture1, uv), uv, fragTexCoord2);
+
+    patternColourOut = vec4(patternColour, 1.0);
+    patternNormalOut = vec4(patternNormal, 1.0);
+    patternPropertiesOut = patternProperties;
+}
+
+#else
+
+// accessoryPaint lays the accessory of a part over a pixel as the games'
+// ApplyVariationPatterns does: what its patterns bring multiplies the colour of
+// the part, which keeps the shading its diffuse map has; the pattern's normal
+// is laid over the part's, and its material takes the place of the part's.
+void accessoryPaint(inout vec3 color, inout vec3 surface, inout vec4 properties, vec2 uv, vec2 patternCoordinates)
+{
+    vec3 patternColour;
+    vec3 patternNormal;
+    vec4 patternProperties;
+
+#ifdef PATTERNS_DRAWN
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    patternColour = texelFetch(patternColourPicture, pixel, 0).rgb;
+    patternNormal = texelFetch(patternNormalPicture, pixel, 0).rgb;
+    patternProperties = texelFetch(patternPropertiesPicture, pixel, 0);
+#else
+    accessoryPatterns(patternColour, patternNormal, patternProperties, properties, uv, patternCoordinates);
+#endif
+
+    color *= patternColour;
     surface = normalize(overlayNormal(surface, patternNormal));
     properties = vec4(properties.r, patternProperties.gba);
 }
@@ -699,15 +784,7 @@ void main()
     vec4 diffuse = texture(texture0, uv);
     vec4 properties = texture(texture1, uv);
 
-    if (cutout > 0.5 && diffuse.a < 0.5)
-    {
-        discard;
-    }
-
-    // A part drawn with alpha to coverage is drawn solid where its alpha is
-    // whole, and laid over what is there by its alpha elsewhere.
-    bool whole = diffuse.a >= coverageWhole;
-    if (coverage > 0.5 && coverage < 1.5 && !whole || coverage > 1.5 && (whole || diffuse.a < 1.0 / 255.0))
+    if (hidden(diffuse.a))
     {
         discard;
     }
@@ -838,3 +915,5 @@ void main()
 
     finalColor = vec4(shown, blended > 0.5 ? diffuse.a : 1.0);
 }
+
+#endif

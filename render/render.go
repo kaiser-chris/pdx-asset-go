@@ -54,11 +54,19 @@ type Renderer struct {
 	// raylib keeps for a material's roughness map, which nothing else here
 	// puts a texture in, and the rest above the four units raylib binds a
 	// material's maps to.
-	accessory, accessoryLayout, accessoryColours int32
-	accessoryMask                                int32
-	accessoryPattern                             [4]int32
-	accessoryNormal                              [4]int32
-	accessoryProperties                          [4]int32
+	accessory     int32
+	accessoryMaps patternShader
+
+	// patterns draws the patterns in a pass of their own where the graphics
+	// card has too few texture units to draw a part in one go; see
+	// patterns.go. width and height are the size of the picture being drawn,
+	// which that pass draws in.
+	patterns      patternPasses
+	width, height int32
+
+	// depthOnly is set while nothing but the depth of what is drawn is kept,
+	// as for the shadows, which no pattern changes.
+	depthOnly bool
 
 	white, flat, plain, black, firstShade rl.Texture2D
 
@@ -147,6 +155,13 @@ var DefaultLook = Look{
 // NewRenderer compiles the shaders and uploads the stand in textures. It needs
 // the OpenGL context.
 func NewRenderer() (*Renderer, error) {
+	return newRenderer(false)
+}
+
+// newRenderer is NewRenderer, which draws patterns in a pass of their own even
+// where the graphics card could do without when it is told to: that is how the
+// tests draw what a Mac does.
+func newRenderer(separatePatterns bool) (*Renderer, error) {
 	vertex, err := shaders.ReadFile("shaders/standard.vs")
 	if err != nil {
 		return nil, err
@@ -157,9 +172,28 @@ func NewRenderer() (*Renderer, error) {
 		return nil, err
 	}
 
-	shader := rl.LoadShaderFromMemory(string(vertex), string(fragment))
+	var (
+		shader   rl.Shader
+		patterns patternPasses
+	)
+
+	// Whether the graphics card takes as many textures as drawing a part in
+	// one go reads is what compiling the shader for it tells.
+	if !separatePatterns {
+		shader = rl.LoadShaderFromMemory(string(vertex), string(fragment))
+	}
+
 	if shader.ID == 0 || shader.ID == rl.GetShaderIdDefault() {
-		return nil, fmt.Errorf("the model shader did not compile")
+		shader = rl.LoadShaderFromMemory(string(vertex), define(string(fragment), patternsDrawn))
+		if shader.ID == 0 || shader.ID == rl.GetShaderIdDefault() {
+			return nil, fmt.Errorf("the model shader did not compile")
+		}
+
+		if err := patterns.load(string(vertex), string(fragment), shader); err != nil {
+			rl.UnloadShader(shader)
+
+			return nil, err
+		}
 	}
 
 	renderer := &Renderer{
@@ -181,9 +215,8 @@ func NewRenderer() (*Renderer, error) {
 		foliage:             rl.GetShaderLocation(shader, "foliage"),
 		translucent:         rl.GetShaderLocation(shader, "translucent"),
 		accessory:           rl.GetShaderLocation(shader, "accessory"),
-		accessoryLayout:     rl.GetShaderLocation(shader, "accessoryLayout"),
-		accessoryColours:    rl.GetShaderLocation(shader, "accessoryColours"),
-		accessoryMask:       rl.GetShaderLocation(shader, "accessoryMask"),
+		accessoryMaps:       locatePatterns(shader),
+		patterns:            patterns,
 		occluded:            rl.GetShaderLocation(shader, "occluded"),
 		occlusionBlend:      rl.GetShaderLocation(shader, "occlusionBlend"),
 		occlusionResolution: rl.GetShaderLocation(shader, "occlusionResolution"),
@@ -197,7 +230,7 @@ func NewRenderer() (*Renderer, error) {
 
 	decals, err := loadDecalShader()
 	if err != nil {
-		rl.UnloadShader(shader)
+		renderer.Unload()
 
 		return nil, err
 	}
@@ -212,12 +245,6 @@ func NewRenderer() (*Renderer, error) {
 	}
 
 	renderer.occlusion = occlusion
-
-	for channel := range renderer.accessoryPattern {
-		renderer.accessoryPattern[channel] = rl.GetShaderLocation(shader, accessoryPatternUniform(channel))
-		renderer.accessoryNormal[channel] = rl.GetShaderLocation(shader, accessoryNormalUniform(channel))
-		renderer.accessoryProperties[channel] = rl.GetShaderLocation(shader, accessoryPropertiesUniform(channel))
-	}
 
 	// raylib binds the diffuse, specular and normal maps of a material to
 	// texture0 to texture2 by itself. The tint goes in the slot of the
@@ -253,6 +280,7 @@ func NewRenderer() (*Renderer, error) {
 func (r *Renderer) Unload() {
 	r.unloadDecals()
 	r.occlusion.unload()
+	r.patterns.unload()
 
 	for _, stand := range []*rl.Texture2D{&r.white, &r.flat, &r.plain, &r.black, &r.firstShade} {
 		if stand.ID != 0 {

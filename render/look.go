@@ -7,7 +7,6 @@ import (
 	rl "github.com/gen2brain/raylib-go/raylib"
 
 	"github.com/kaiser-chris/pdx-asset-go/model"
-	"github.com/kaiser-chris/pdx-asset-go/pattern"
 )
 
 // How a part is drawn.
@@ -284,7 +283,7 @@ func (m *Model) drawPart(part *gpuPart, transform rl.Matrix, stage drawStage) {
 	// A part is coloured by its accessory only where its effect lays a
 	// pattern, so a part with the data of an accessory its effect knows
 	// nothing of is drawn as it was.
-	m.drawAccessory(part)
+	m.drawAccessory(part, transform, coverage)
 	m.bindOcclusionColour(part)
 
 	for _, piece := range part.pieces {
@@ -313,75 +312,27 @@ func boolFloat(value bool) float32 {
 
 // drawAccessory hands the accessory a part is coloured and surfaced with to the
 // shader, and tells it that there is none where the part has none or its
-// effect lays no pattern.
-//
-// The mask goes in the texture unit raylib keeps for a material's roughness
-// map, which a part drawn with a pattern puts no tint in: raylib binds it
-// there as it draws the part, so the shader is only told which unit that is.
-// The pattern of each channel, with the surface it brings, goes to the units
-// above the four raylib binds a material's own maps to, since a material has
-// room for that many and no more. It has to run while this renderer's shader
-// is the one in use.
-func (m *Model) drawAccessory(part *gpuPart) {
+// effect lays no pattern. It has to run while this renderer's shader is the one
+// in use.
+func (m *Model) drawAccessory(part *gpuPart, transform rl.Matrix, coverage float32) {
 	r := m.renderer
 
-	if part.accessory == nil || !part.look.patterned {
+	if part.accessory == nil || !part.look.patterned || r.depthOnly {
 		rl.SetShaderValue(r.shader, r.accessory, []float32{0}, rl.ShaderUniformFloat)
 
 		return
 	}
 
-	accessory := part.accessory
+	rl.SetMaterialTexture(part.material, rl.MapRoughness, part.accessory.mask)
 
-	rl.EnableShader(r.shader.ID)
-
-	rl.SetMaterialTexture(part.material, rl.MapRoughness, accessory.mask)
-
-	if r.accessoryMask > -1 {
-		rl.SetUniform(r.accessoryMask, []int32{accessoryMaskUnit}, int32(rl.ShaderUniformInt), 1)
+	drawn := true
+	if r.patterns.shader.ID == 0 {
+		r.accessoryMaps.bind(part.accessory)
+	} else {
+		drawn = m.drawPatterns(part, transform, coverage)
 	}
 
-	type bound struct {
-		location int32
-		texture  rl.Texture2D
-	}
-
-	var textures [accessoryUnits]bound
-
-	for channel := range pattern.Channels {
-		textures[channel] = bound{r.accessoryPattern[channel], accessory.pattern[channel]}
-		textures[pattern.Channels+channel] = bound{r.accessoryNormal[channel], accessory.normal[channel]}
-		textures[2*pattern.Channels+channel] = bound{r.accessoryProperties[channel], accessory.properties[channel]}
-	}
-
-	for at, one := range textures {
-		unit := int32(accessoryUnit + at)
-
-		rl.ActiveTextureSlot(unit)
-		rl.EnableTexture(one.texture.ID)
-
-		if one.location > -1 {
-			rl.SetUniform(one.location, []int32{unit}, int32(rl.ShaderUniformInt), 1)
-		}
-	}
-
-	rl.SetShaderValue(r.shader, r.accessory, []float32{1}, rl.ShaderUniformFloat)
-
-	layouts := make([]float32, 0, pattern.Channels*4)
-	for _, layout := range accessory.layouts {
-		layouts = append(layouts, layout[:]...)
-	}
-
-	rl.SetShaderValueV(r.shader, r.accessoryLayout, layouts, rl.ShaderUniformVec4, pattern.Channels)
-
-	colours := make([]float32, 0, pattern.Channels*model.PaletteColumns*3)
-	for _, shades := range accessory.colours {
-		for _, colour := range shades {
-			colours = append(colours, colour[:]...)
-		}
-	}
-
-	rl.SetShaderValueV(r.shader, r.accessoryColours, colours, rl.ShaderUniformVec3, pattern.Channels*model.PaletteColumns)
+	rl.SetShaderValue(r.shader, r.accessory, []float32{boolFloat(drawn)}, rl.ShaderUniformFloat)
 }
 
 // The blend factors of OpenGL that blendOver sets.

@@ -275,11 +275,15 @@ func (o *occlusionTarget) draw(renderer *Renderer, occlusion *Occlusion, models 
 	rl.SetClipPlanes(near, far)
 	rl.BeginMode3D(camera)
 
+	renderer.depthOnly = true
+
 	for _, drawn := range models {
 		if drawn != nil {
 			drawn.Draw(rl.MatrixIdentity())
 		}
 	}
+
+	renderer.depthOnly = false
 
 	rl.EndMode3D()
 	rl.EndTextureMode()
