@@ -57,13 +57,15 @@ func TestLoadInstalledMaleBody(t *testing.T) {
 
 	textures := built.Parts[0].Textures
 
+	// The game came with an uncompressed diffuse and a smaller, uncompressed
+	// normal map until an update of November 2026 saved them all alike.
 	for name, want := range map[string]struct {
 		image  *texture.Image
 		format texture.Format
 		size   int
 	}{
-		"diffuse":    {textures.Diffuse, texture.RGBA8, 2048},
-		"normal":     {textures.Normal, texture.RGBA8, 1024},
+		"diffuse":    {textures.Diffuse, texture.DXT5, 2048},
+		"normal":     {textures.Normal, texture.DXT5, 2048},
 		"properties": {textures.Properties, texture.DXT5, 2048},
 	} {
 		if want.image == nil {
